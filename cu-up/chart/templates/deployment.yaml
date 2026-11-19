@@ -1,0 +1,88 @@
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: oai-cu-up-n3
+  labels: {app.kubernetes.io/name: oai-cu-up}
+spec:
+  # ipvlan L2 on the node's NIC, static address, no route (the UPF's N3 is on the same segment). The same plugin and
+  # mode as the built-in free5GC UPF's n3network, so the two share one local segment.
+  config: '{"cniVersion": "0.3.1", "plugins": [{"type": "ipvlan", "capabilities": {"ips": true},
+    "master": {{ .Values.n3.master | quote }}, "mode": "l2", "ipam": {"type": "static"}}]}'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oai-cu-up
+  labels: {app.kubernetes.io/name: oai-cu-up}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: oai-cu-up}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: oai-cu-up}
+      annotations:
+        checksum/conf: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        k8s.v1.cni.cncf.io/networks: '[{"name": "oai-cu-up-n3", "interface": "n3", "ips": ["{{ .Values.n3.address }}/{{ .Values.n3.prefix }}"]}]'
+    spec:
+      # No Kubernetes API access, no privilege: the CU-UP's GTP-U is user space (UDP sockets); OAI's CI runs it with
+      # every capability dropped
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: cu-up
+          image: {{ .Values.image }}
+          command: ["/bin/bash", "/conf/start.sh"]
+          env:
+            - {name: E1_HOST, value: {{ .Values.e1Host | quote }}}
+            - {name: N3_ADDR, value: "{{ .Values.n3.address }}/{{ .Values.n3.prefix }}"}
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - {name: OAI_GDBSTACKS, value: "0"}
+          ports:
+            - {name: f1u, containerPort: 2153, protocol: UDP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          readinessProbe:
+            exec: {command: ["/bin/bash", "-c", "pgrep -x nr-cuup >/dev/null"]}
+            periodSeconds: 10
+          livenessProbe:
+            exec: {command: ["/bin/bash", "/conf/alive.sh", "38462"]}
+            initialDelaySeconds: 40
+            periodSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - {name: conf, mountPath: /conf, readOnly: true}
+            - {name: run, mountPath: /run/oai}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: conf
+          configMap: {name: oai-cu-up-conf}
+        - name: run
+          emptyDir: {sizeLimit: 64Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: oai-cu-up
+  labels: {app.kubernetes.io/name: oai-cu-up}
+spec:
+  # F1-U from the DU only (the pod network; N3 is on the ipvlan, outside Kubernetes' network policies)
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: oai-cu-up}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {port: 2153, protocol: UDP}

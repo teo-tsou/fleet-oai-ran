@@ -1,0 +1,26 @@
+# OAI gNB CU-UP. Image by digest (the official OAI v3.0.0 release image; see the repository README).
+image: docker.io/oaisoftwarealliance/oai-nr-cuup:v3.0.0@sha256:e70e0558830d310e7258a6a2e058eb3de94cde3887c37da839c225143c0a72ea
+
+identity:            # the 5G core's (defaults: the platform's built-in free5GC, see cu-cp/chart/values.yaml)
+  mcc: "208"
+  mnc: "93"
+  mncLength: 2
+  tac: 1
+  sst: 1
+  sd: "0x010203"
+
+# The CU-CP, through the platform's `e1` binding. Resolved to an address at start.
+e1Host: e1.upstream.svc.cluster.local
+
+# N3 (GTP-U to the UPF) stays LOCAL to this cluster: a Multus ipvlan on the node's NIC, on the same segment as the
+# built-in free5GC UPF's N3 (fleet-free5gc-upf values.yaml n3network: 10.100.50.232/29 on enp1s0, the UPF at .233,
+# UERANSIM's gNB at .234). This CU-UP takes .235. The UPF's N3 address reaches the CU-UP in the signalling (from the SMF,
+# through the AMF and the CU-CP), so nothing here names the UPF.
+n3:
+  master: enp1s0
+  address: 10.100.50.235
+  prefix: 29
+
+resources:
+  requests: {cpu: 250m, memory: 512Mi}
+  limits: {cpu: "1", memory: 1Gi}

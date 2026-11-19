@@ -1,0 +1,37 @@
+{{- $i := .Values.identity }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oai-cu-cp-conf
+  labels: {app.kubernetes.io/name: oai-cu-cp}
+data:
+  gnb.conf: |-
+{{ .Files.Get "conf/gnb.conf" | replace "@MCC@" (toString $i.mcc) | replace "@MNC@" (toString $i.mnc) | replace "@MNC_LENGTH@" (toString $i.mncLength) | replace "@TAC@" (toString $i.tac) | replace "@SST@" (toString $i.sst) | replace "@SD@" (toString $i.sd) | indent 4 }}
+  alive.sh: |-
+    #!/bin/bash
+    # Alive while this pod holds an ESTABLISHED SCTP association (state 3) to remote port $1. OAI connects N2, E1 and
+    # F1-C once at start and does not retry: a peer that was not wired yet (a binding still pending answers "refused"),
+    # restarted or moved leaves it without the association, and the kubelet restarts it until it reconnects.
+    awk -v p="$1" 'NR==1{for(i=1;i<=NF;i++){if($i=="RPORT")r=i;if($i=="ST")s=i};next} r&&s&&$r==p&&$s==3{f=1} END{exit !f}' /proc/net/sctp/assocs
+  start.sh: |-
+    #!/bin/bash
+    # The addresses the configuration cannot know: the AMF (the `amf` binding) and this pod's own (N2, F1-C, E1),
+    # given to the CU-CP as command-line overrides, as OAI's CI does.
+    set -euo pipefail
+    resolve() {
+      for _ in $(seq 1 90); do
+        ip=$(getent ahostsv4 "$1" | awk 'NR==1{print $1}')
+        if [ -n "$ip" ]; then echo "$ip"; return 0; fi
+        echo "waiting for $1 to resolve" >&2; sleep 2
+      done
+      echo "cannot resolve $1" >&2; return 1
+    }
+    AMF_IP=$(resolve "$AMF_HOST")
+    echo "AMF $AMF_HOST = $AMF_IP, this pod $POD_IP"
+    cd /run/oai
+    exec /opt/oai-gnb/bin/nr-softmodem -O /conf/gnb.conf \
+      --gNBs.[0].amf_ip_address.[0].ipv4 "$AMF_IP" \
+      --gNBs.[0].NETWORK_INTERFACES.GNB_IPV4_ADDRESS_FOR_NG_AMF "$POD_IP/24" \
+      --gNBs.[0].local_s_address "$POD_IP" \
+      --gNBs.[0].E1_INTERFACE.[0].ipv4_cucp "$POD_IP" \
+      --log_config.global_log_options level,nocolor,time

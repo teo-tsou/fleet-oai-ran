@@ -1,0 +1,169 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oai-du
+  labels: {app.kubernetes.io/name: oai-du}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: oai-du}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: oai-du}
+      annotations:
+        checksum/conf: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      # The RF simulator needs no device and no privilege (OAI's CI: cap_drop ALL)
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: du
+          image: {{ .Values.image }}
+          command: ["/bin/bash", "/conf/start.sh"]
+          env:
+            - {name: F1C_HOST, value: {{ .Values.f1cHost | quote }}}
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - {name: OAI_GDBSTACKS, value: "0"}
+          ports:
+            - {name: rfsim, containerPort: 4043, protocol: TCP}
+            - {name: f1u, containerPort: 2153, protocol: UDP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          readinessProbe:
+            exec: {command: ["/bin/bash", "-c", "pgrep -x nr-softmodem >/dev/null"]}
+            periodSeconds: 10
+          livenessProbe:
+            exec: {command: ["/bin/bash", "/conf/alive.sh", "38472"]}
+            initialDelaySeconds: 40
+            periodSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - {name: conf, mountPath: /conf, readOnly: true}
+            - {name: run, mountPath: /run/oai}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: conf
+          configMap: {name: oai-du-conf}
+        - name: run
+          emptyDir: {sizeLimit: 256Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oai-du-rfsim
+  labels: {app.kubernetes.io/name: oai-du}
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: oai-du}
+  ports:
+    - {name: rfsim, port: 4043, targetPort: 4043, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: oai-du
+  labels: {app.kubernetes.io/name: oai-du}
+spec:
+  # F1-U from the CU-UP, and the RF simulator from this app's own UE only
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: oai-du}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {port: 2153, protocol: UDP}
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: oai-nr-ue}
+      ports:
+        - {port: 4043, protocol: TCP}
+{{- if .Values.testUe.enabled }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: oai-nr-ue-sim
+  labels: {app.kubernetes.io/name: oai-nr-ue}
+type: Opaque
+stringData:
+  imsi: {{ .Values.testUe.imsi | quote }}
+  key: {{ .Values.testUe.key | quote }}
+  opc: {{ .Values.testUe.opc | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oai-nr-ue
+  labels: {app.kubernetes.io/name: oai-nr-ue}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: oai-nr-ue}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: oai-nr-ue}
+      annotations:
+        checksum/conf: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nr-ue
+          image: {{ .Values.testUe.image }}
+          command: ["/bin/bash", "/conf/start.sh"]
+          env:
+            - {name: DU_HOST, value: "oai-du-rfsim.{{ .Release.Namespace }}.svc.cluster.local"}
+            - {name: UE_OPTIONS, value: {{ .Values.testUe.options | quote }}}
+            - name: SIM_IMSI
+              valueFrom: {secretKeyRef: {name: oai-nr-ue-sim, key: imsi}}
+            - name: SIM_KEY
+              valueFrom: {secretKeyRef: {name: oai-nr-ue-sim, key: key}}
+            - name: SIM_OPC
+              valueFrom: {secretKeyRef: {name: oai-nr-ue-sim, key: opc}}
+            - {name: OAI_GDBSTACKS, value: "0"}
+          # The UE brings up its PDU session as a tun interface (oaitun_ue1): NET_ADMIN to create and address it,
+          # MKNOD to create /dev/net/tun when the runtime has not (no host path, no privileged container), NET_RAW for
+          # ping. Root only inside the container (the capabilities apply to root); nothing else is added (OAI's CI
+          # gives the UE NET_ADMIN and NET_RAW with every other capability dropped).
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_ADMIN", "NET_RAW", "MKNOD"]
+          resources: {{- toYaml .Values.testUe.resources | nindent 12 }}
+          # alive while its PDU session is up (oaitun_ue1): after a release by the network (its DU or CU-CP replaced) the
+          # UE does not register again on its own; restarted, it attaches afresh
+          livenessProbe:
+            exec: {command: ["/bin/bash", "-c", "ip -4 addr show oaitun_ue1 2>/dev/null | grep -q inet"]}
+            initialDelaySeconds: 120
+            periodSeconds: 15
+            failureThreshold: 4
+          volumeMounts:
+            - {name: conf, mountPath: /conf, readOnly: true}
+            - {name: run, mountPath: /run/oai}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: conf
+          configMap: {name: oai-nr-ue-conf}
+        - name: run
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+{{- end }}

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: oai-du-rfsim
+description: OpenAirInterface gNB DU with the RF simulator, and a simulated UE (nr-ue) for end-to-end tests
+type: application
+version: 0.1.0
+appVersion: v3.0.0

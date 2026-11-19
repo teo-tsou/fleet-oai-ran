@@ -1,0 +1,15 @@
+# Only the RAN's own interfaces reach the CU-CP: E1 from CU-UPs and F1-C from DUs (they arrive through the platform's
+# bindings, from any cluster). The MCP port is opened by the platform's MCP guard, only to the guard.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: oai-cu-cp
+  labels: {app.kubernetes.io/name: oai-cu-cp}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: oai-cu-cp}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {port: 38462, protocol: SCTP}
+        - {port: 38472, protocol: SCTP}

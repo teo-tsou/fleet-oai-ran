@@ -1,0 +1,11 @@
+defaultNamespace: oai-cu-up
+
+# Multus: N3 is a NetworkAttachmentDefinition (the platform deploys multus-cni with this app when the cluster lacks it)
+dependsOn:
+  - name: multus-cni
+
+helm:
+  chart: chart
+  releaseName: oai-cu-up
+  valuesFiles:
+    - values.yaml

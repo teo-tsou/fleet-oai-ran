@@ -1,0 +1,7 @@
+defaultNamespace: oai-cu-cp
+
+helm:
+  chart: chart
+  releaseName: oai-cu-cp
+  valuesFiles:
+    - values.yaml

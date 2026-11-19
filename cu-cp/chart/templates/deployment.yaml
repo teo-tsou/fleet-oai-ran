@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oai-cu-cp
+  labels: {app.kubernetes.io/name: oai-cu-cp}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: oai-cu-cp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: oai-cu-cp}
+      annotations:
+        checksum/conf: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      # No Kubernetes API access, no service links, no privilege: OAI's own CI runs the CU-CP with every capability
+      # dropped (ci-scripts/yaml_files/5g_rfsimulator_e1, cap_drop ALL)
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: cu-cp
+          image: {{ .Values.image }}
+          command: ["/bin/bash", "/conf/start.sh"]
+          env:
+            - {name: AMF_HOST, value: {{ .Values.amfHost | quote }}}
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - {name: OAI_GDBSTACKS, value: "0"}
+          ports:
+            - {name: f1c, containerPort: 38472, protocol: SCTP}
+            - {name: e1, containerPort: 38462, protocol: SCTP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          readinessProbe:
+            exec: {command: ["/bin/bash", "-c", "pgrep -x nr-softmodem >/dev/null"]}
+            periodSeconds: 10
+          livenessProbe:
+            exec: {command: ["/bin/bash", "/conf/alive.sh", "38412"]}
+            initialDelaySeconds: 40
+            periodSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - {name: conf, mountPath: /conf, readOnly: true}
+            - {name: run, mountPath: /run/oai}
+            - {name: tmp, mountPath: /tmp}
+        {{- if .Values.mcp.enabled }}
+        - name: mcp
+          image: {{ .Values.mcp.image }}
+          command: ["python3", "/app/server.py"]
+          env:
+            - {name: MANIFEST, value: /app/mcp-manifest.json}
+            - {name: RRC_STATS, value: /run/oai/nrRRC_stats.log}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - {name: PLATFORM_KEY, value: {{ .Values.mcp.platformKey | quote }}}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          ports:
+            - {name: mcp, containerPort: 8811}
+          readinessProbe:
+            httpGet: {path: /healthz, port: mcp}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          volumeMounts:
+            - {name: mcp-code, mountPath: /app, readOnly: true}
+            - {name: run, mountPath: /run/oai, readOnly: true}
+        {{- end }}
+      volumes:
+        - name: conf
+          configMap: {name: oai-cu-cp-conf}
+        - name: run
+          emptyDir: {sizeLimit: 64Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        {{- if .Values.mcp.enabled }}
+        - name: mcp-code
+          configMap: {name: oai-cu-cp-mcp-code}
+        {{- end }}

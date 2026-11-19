@@ -1,0 +1,39 @@
+{{- $i := .Values.identity }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oai-cu-up-conf
+  labels: {app.kubernetes.io/name: oai-cu-up}
+data:
+  gnb.conf: |-
+{{ .Files.Get "conf/gnb.conf" | replace "@MCC@" (toString $i.mcc) | replace "@MNC@" (toString $i.mnc) | replace "@MNC_LENGTH@" (toString $i.mncLength) | replace "@TAC@" (toString $i.tac) | replace "@SST@" (toString $i.sst) | replace "@SD@" (toString $i.sd) | indent 4 }}
+  alive.sh: |-
+    #!/bin/bash
+    # Alive while this pod holds an ESTABLISHED SCTP association (state 3) to remote port $1. OAI connects N2, E1 and
+    # F1-C once at start and does not retry: a peer that was not wired yet (a binding still pending answers "refused"),
+    # restarted or moved leaves it without the association, and the kubelet restarts it until it reconnects.
+    awk -v p="$1" 'NR==1{for(i=1;i<=NF;i++){if($i=="RPORT")r=i;if($i=="ST")s=i};next} r&&s&&$r==p&&$s==3{f=1} END{exit !f}' /proc/net/sctp/assocs
+  start.sh: |-
+    #!/bin/bash
+    # The CU-CP (the `e1` binding), this pod's address (E1, F1-U) and its N3 address, as command-line overrides.
+    # The DU's F1-U address comes in the E1 signalling (remote_s_address is a placeholder, as in OAI's CI).
+    set -euo pipefail
+    resolve() {
+      for _ in $(seq 1 90); do
+        ip=$(getent ahostsv4 "$1" | awk 'NR==1{print $1}')
+        if [ -n "$ip" ]; then echo "$ip"; return 0; fi
+        echo "waiting for $1 to resolve" >&2; sleep 2
+      done
+      echo "cannot resolve $1" >&2; return 1
+    }
+    CUCP_IP=$(resolve "$E1_HOST")
+    echo "CU-CP $E1_HOST = $CUCP_IP, this pod $POD_IP, N3 $N3_ADDR"
+    cd /run/oai
+    exec /opt/oai-gnb/bin/nr-cuup -O /conf/gnb.conf \
+      --gNBs.[0].E1_INTERFACE.[0].ipv4_cucp "$CUCP_IP" \
+      --gNBs.[0].E1_INTERFACE.[0].ipv4_cuup "$POD_IP" \
+      --gNBs.[0].local_s_address "$POD_IP" \
+      --gNBs.[0].remote_s_address 127.0.0.1 \
+      --gNBs.[0].NETWORK_INTERFACES.GNB_IPV4_ADDRESS_FOR_NG_AMF "$POD_IP/24" \
+      --gNBs.[0].NETWORK_INTERFACES.GNB_IPV4_ADDRESS_FOR_NGU "$N3_ADDR" \
+      --log_config.global_log_options level,nocolor,time

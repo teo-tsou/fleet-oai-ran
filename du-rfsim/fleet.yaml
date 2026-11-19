@@ -1,0 +1,7 @@
+defaultNamespace: oai-du-rfsim
+
+helm:
+  chart: chart
+  releaseName: oai-du-rfsim
+  valuesFiles:
+    - values.yaml

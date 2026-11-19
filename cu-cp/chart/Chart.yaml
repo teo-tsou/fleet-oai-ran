@@ -1,0 +1,6 @@
+apiVersion: v2
+name: oai-cu-cp
+description: OpenAirInterface gNB CU-CP (F1 split, E1 split) for IntEdge user clusters
+type: application
+version: 0.1.0
+appVersion: v3.0.0

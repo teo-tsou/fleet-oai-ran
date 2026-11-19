@@ -1,0 +1,71 @@
+{{- $i := .Values.identity }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oai-du-conf
+  labels: {app.kubernetes.io/name: oai-du}
+data:
+  gnb.conf: |-
+{{ .Files.Get "conf/gnb.conf" | replace "@MCC@" (toString $i.mcc) | replace "@MNC@" (toString $i.mnc) | replace "@MNC_LENGTH@" (toString $i.mncLength) | replace "@TAC@" (toString $i.tac) | replace "@SST@" (toString $i.sst) | replace "@SD@" (toString $i.sd) | indent 4 }}
+  alive.sh: |-
+    #!/bin/bash
+    # Alive while this pod holds an ESTABLISHED SCTP association (state 3) to remote port $1. OAI connects N2, E1 and
+    # F1-C once at start and does not retry: a peer that was not wired yet (a binding still pending answers "refused"),
+    # restarted or moved leaves it without the association, and the kubelet restarts it until it reconnects.
+    awk -v p="$1" 'NR==1{for(i=1;i<=NF;i++){if($i=="RPORT")r=i;if($i=="ST")s=i};next} r&&s&&$r==p&&$s==3{f=1} END{exit !f}' /proc/net/sctp/assocs
+  start.sh: |-
+    #!/bin/bash
+    # The CU-CP (the `f1c` binding) and this pod's address (F1-C, F1-U), as command-line overrides.
+    set -euo pipefail
+    resolve() {
+      for _ in $(seq 1 90); do
+        ip=$(getent ahostsv4 "$1" | awk 'NR==1{print $1}')
+        if [ -n "$ip" ]; then echo "$ip"; return 0; fi
+        echo "waiting for $1 to resolve" >&2; sleep 2
+      done
+      echo "cannot resolve $1" >&2; return 1
+    }
+    CU_IP=$(resolve "$F1C_HOST")
+    echo "CU-CP $F1C_HOST = $CU_IP, this pod $POD_IP"
+    cd /run/oai
+    exec /opt/oai-gnb/bin/nr-softmodem -O /conf/gnb.conf --rfsim \
+      --MACRLCs.[0].local_n_address "$POD_IP" \
+      --MACRLCs.[0].remote_n_address "$CU_IP" \
+      --log_config.global_log_options level,nocolor,time
+{{- if .Values.testUe.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oai-nr-ue-conf
+  labels: {app.kubernetes.io/name: oai-nr-ue}
+data:
+  nr-ue.conf: |-
+{{ .Files.Get "conf/nr-ue.conf" | replace "@DNN@" (toString .Values.testUe.dnn) | replace "@SST@" (toString $i.sst) | replace "@SD@" (toString $i.sd) | indent 4 }}
+  start.sh: |-
+    #!/bin/bash
+    # The SIM from the Secret into a configuration that lives only in this pod's memory (an emptyDir on tmpfs), the DU
+    # resolved, the tun device the UE's PDU session needs.
+    set -euo pipefail
+    umask 077
+    resolve() {
+      for _ in $(seq 1 90); do
+        ip=$(getent ahostsv4 "$1" | awk 'NR==1{print $1}')
+        if [ -n "$ip" ]; then echo "$ip"; return 0; fi
+        echo "waiting for $1 to resolve" >&2; sleep 2
+      done
+      echo "cannot resolve $1" >&2; return 1
+    }
+    for v in SIM_IMSI SIM_KEY SIM_OPC; do
+      [[ "${!v}" =~ ^[0-9A-Fa-f]{15,32}$ ]] || { echo "$v is not a SIM value" >&2; exit 1; }
+    done
+    sed -e "s/@IMSI@/$SIM_IMSI/" -e "s/@KEY@/$SIM_KEY/" -e "s/@OPC@/$SIM_OPC/" /conf/nr-ue.conf > /run/oai/nr-ue.conf
+    unset SIM_KEY SIM_OPC
+    [ -e /dev/net/tun ] || { mkdir -p /dev/net && mknod /dev/net/tun c 10 200; }
+    DU_IP=$(resolve "$DU_HOST")
+    echo "DU $DU_HOST = $DU_IP"
+    cd /run/oai
+    # shellcheck disable=SC2086
+    exec /opt/oai-nr-ue/bin/nr-uesoftmodem -O /run/oai/nr-ue.conf --rfsim $UE_OPTIONS \
+      --rfsimulator.[0].serveraddr "$DU_IP" --log_config.global_log_options level,nocolor,time
+{{- end }}

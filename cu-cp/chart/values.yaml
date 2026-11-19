@@ -1,0 +1,29 @@
+# OAI gNB CU-CP. Images by digest (the official OAI v3.0.0 release images; see the repository README for the reasons).
+image: docker.io/oaisoftwarealliance/oai-gnb:v3.0.0@sha256:170b4878a79086bd343d0abef8e327e7c6179cd5995618217db4417395665cbd
+
+# The 5G core's identity. The defaults are the platform's built-in free5GC (fleet-free5gc-control values.yaml: PLMN
+# 208/93, slice SST 1 SD 010203, TAC 1); a core with another identity changes them here.
+identity:
+  mcc: "208"
+  mnc: "93"
+  mncLength: 2
+  tac: 1
+  sst: 1
+  sd: "0x010203"
+
+# The AMF, through the platform's `amf` binding (a Service in the `upstream` namespace that resolves to the core's AMF,
+# on this cluster or another one). Resolved to an address at start.
+amfHost: amf.upstream.svc.cluster.local
+
+resources:
+  requests: {cpu: 250m, memory: 512Mi}
+  limits: {cpu: "1", memory: 1Gi}
+
+mcp:
+  enabled: true
+  # Python and `cryptography` in one maintained public image, by digest (the same pin as fleet-free5gc-control's
+  # free5gc-mcp: certbot v4.2.0)
+  image: docker.io/certbot/certbot@sha256:9626d72120577cf72da4fc7948806e9993598981720a4cbe04340a502468d67b
+  # Optional: the platform's public key (base64 of its PEM). Not needed on IntEdge: the platform's MCP guard in front of
+  # the server checks every call. Given, the server also checks the token itself.
+  platformKey: ""

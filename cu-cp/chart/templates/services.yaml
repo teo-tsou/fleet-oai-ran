@@ -1,0 +1,49 @@
+# What this app PROVIDES to other apps (the platform's capability registry finds each Service by its
+# intedge.io/produce annotation and exposes it to the bound clusters; nothing here names a cluster or an address).
+apiVersion: v1
+kind: Service
+metadata:
+  name: oai-cu-cp-e1
+  labels: {app.kubernetes.io/name: oai-cu-cp}
+  annotations: {intedge.io/produce: e1}
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: oai-cu-cp}
+  ports:
+    - {name: e1, port: 38462, targetPort: 38462, protocol: SCTP}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oai-cu-cp-f1c
+  labels: {app.kubernetes.io/name: oai-cu-cp}
+  annotations: {intedge.io/produce: f1c}
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: oai-cu-cp}
+  ports:
+    - {name: f1c, port: 38472, targetPort: 38472, protocol: SCTP}
+{{- if .Values.mcp.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oai-cu-cp-mcp-code
+  labels: {app.kubernetes.io/name: oai-cu-cp}
+data:
+  server.py: |-
+{{ .Files.Get "files/oai_ran_mcp.py" | indent 4 }}
+  mcp-manifest.json: |-
+{{ .Files.Get "files/mcp-manifest.json" | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oai-cu-cp-mcp
+  labels: {app.kubernetes.io/name: oai-cu-cp}
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: oai-cu-cp}
+  ports:
+    - {name: mcp, port: 8811, targetPort: mcp, protocol: TCP}
+{{- end }}

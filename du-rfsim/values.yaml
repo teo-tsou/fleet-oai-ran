@@ -1,0 +1,3 @@
+# The chart's own values (chart/values.yaml) are the release's: the platform's built-in free5GC identity and the
+# images by digest. Nothing here is per deployment; the platform wires the AMF through the `amf` binding.
+{}
