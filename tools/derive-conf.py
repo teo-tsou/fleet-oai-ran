@@ -45,9 +45,11 @@ for name, out in JOBS:
                           'pdu_sessions = ({ dnn = "@DNN@"; nssai_sst = @SST@; nssai_sd = @SD@; });', text)
         assert n == 1
         changes.append("uicc0 imsi, key, opc (a Secret, at start) and the PDU session's DNN and slice (chart values)")
-    head = (f"# Derived by fleet-oai-ran/tools from OAI v3.0.0 ci-scripts/conf_files/{name}\n"
-            f"#   sha256 {sha}\n"
-            f"#   changed: {'; '.join(changes)}; everything else is OAI's.\n")
+    head = (f"# MODIFIED by fleet-oai-ran (tools/derive-conf.py) from OpenAirInterface v3.0.0 ci-scripts/conf_files/{name}\n"
+            f"#   original sha256 {sha}\n"
+            f"#   changed: {'; '.join(changes)}; everything else is OAI's.\n"
+            "#   Licence: OAI Collaborative Standards Software License v1.0 (LicenseRef-CSSL-1.0), its text in\n"
+            "#   LICENSES/LicenseRef-CSSL-1.0.txt at the root of this repository (see NOTICE).\n")
     os.makedirs(os.path.dirname(os.path.join(dst, out)), exist_ok=True)
     open(os.path.join(dst, out), "w").write(head + text)
     print(f"{out}: from {name} ({sha[:16]})")

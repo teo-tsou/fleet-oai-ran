@@ -140,7 +140,17 @@ _UE = re.compile(r"^UE (\d+) CU UE ID (\d+) DU UE ID (-?\d+) RNTI ([0-9a-fA-F]{1
 _LAST = re.compile(r"^\s+last RRC activity: (-?\d+) seconds ago")
 _PDU = re.compile(r"^\s+PDU session ID (\d+) status ([a-z-]+)")
 _DUS = re.compile(r"^(\d+) connected DUs")
-_DU = re.compile(r"^\[(\d+)\] DU ID (\d+) \((.{0,64})\) .*?(?:: (no cells|(\d+) cells?))?\s*$")
+_DU = re.compile(r"^\[(\d+)\] DU ID (\d+) \((.{0,200})\) .*?(?:: (no cells|(\d+) cells?))?\s*$")
+# A DU names itself in its F1 Setup: any DU that reaches F1-C can put any text there. Only a plain name is returned
+# (what goes back to the assistant's model is never a DU's free text), and at most MAX_DUS of them.
+_DU_NAME = re.compile(r"^[A-Za-z0-9._-]{0,32}$")
+MAX_DUS = 16
+# The RF simulator DU of oai-du-rfsim (its gNB_name). Any other DU connected means a radio may be on air while the rfsim
+# test UE's subscriber, with free5GC's PUBLIC test keys, may still be in the core.
+TEST_DU_NAMES = {n for n in os.environ.get("TEST_DU_NAMES", "du-rfsim").split(",") if n}
+TEST_SIM_WARNING = ("a radio DU is connected: delete the RF simulator test UE's subscriber (imsi-208930000000004, "
+                    "free5GC's public test keys) from the core, and any other subscriber with public test keys, before "
+                    "a radio is on air")
 
 
 def parse_stats(text):
@@ -167,9 +177,10 @@ def parse_stats(text):
             dcount, cur = int(m.group(1)), None
             continue
         m = _DU.match(ln)
-        if m:
+        if m and len(dus) < MAX_DUS:
             cells = 0 if m.group(4) == "no cells" else int(m.group(5) or 0)
-            dus.append({"id": int(m.group(2)), "name": m.group(3), "cells": cells})
+            name = m.group(3) if _DU_NAME.match(m.group(3)) else "(name withheld)"
+            dus.append({"id": int(m.group(2)), "name": name, "cells": cells})
     return {"ues": ues, "dus": dus, "dus_count": dcount}
 
 
@@ -198,9 +209,13 @@ def status(assocs_text, stats_text, stats_age_s):
         problems.append("the CU-CP is not writing its statistics: it is not running, or just started")
     ues = (s or {}).get("ues") or []
     with_pdu = [u for u in ues if any(p["status"] == "established" for p in u["pdu_sessions"])]
+    warnings = []
+    if any(d["name"] not in TEST_DU_NAMES for d in (s or {}).get("dus") or []):
+        warnings.append(TEST_SIM_WARNING)
     return {
         "healthy": not problems,
         "problems": problems,
+        "warnings": warnings,
         "n2_amf_associations": n2 if a is not None else None,
         "f1_dus": f1 if a is not None else None,
         "e1_cu_ups": e1 if a is not None else None,

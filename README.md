@@ -42,7 +42,12 @@ on their own when a peer restarts or moves (drill: a CU-CP restart healed in 215
 - Each app's NetworkPolicy admits only its RAN interfaces (E1/F1-C on the CU-CP, F1-U on the CU-UP and DU, the RF
   simulator from the app's own UE). N3 rides an ipvlan outside Kubernetes' network policies, on the cluster's own node.
 - The test UE's SIM (free5GC's public test keys) is a Secret, rendered at start into a memory-backed file; a real SIM
-  never belongs in this repository.
+  never belongs in this repository. Its subscriber (imsi-208930000000004) must be deleted from the core before any
+  radio is on air: `ran_status` warns when a DU other than the RF simulator is connected.
+- N3 is the node's ipvlan segment: the CU-UP has a required pod affinity to free5GC's UPF pod (same node), and is Ready
+  only while N3 reaches the UPF (a GTP-U Echo Request, then the neighbour entry); a broken N3 never reads as healthy.
+- `ran_status` returns only plain DU names (`[A-Za-z0-9._-]`, at most 32 characters; others withheld) and at most 16
+  DUs: a DU's free text from its F1 Setup never reaches the assistant's model.
 - `oai-cu-cp` serves one read-only MCP tool, `ran_status` (`cu-cp/mcp-manifest.json`), from a sidecar that reads only
   the pod's own SCTP associations and the CU-CP's statistics file; no Kubernetes API access. On IntEdge the platform's
   MCP guard sits in front of it.
@@ -54,5 +59,8 @@ on their own when a peer restarts or moves (drill: a CU-CP restart healed in 215
 
 ## Licences
 
-The charts and the MCP server: Apache-2.0 (see LICENSE). The configurations under `*/chart/conf/` are derived from
-OpenAirInterface files under the OAI Collaborative Standards Software License v1.0 (see NOTICE).
+The charts and the MCP server: Apache-2.0 (see LICENSE). The configurations under `*/chart/conf/` are modified
+OpenAirInterface files under the OAI Collaborative Standards Software License v1.0, whose text is in
+`LICENSES/LicenseRef-CSSL-1.0.txt`; each file's header says what changed (see NOTICE). Its patent licence covers study,
+testing and research (section 3.1); any other use commits to negotiate FRAND terms for the essential patents (3.2). The
+OAI images also hold third-party components under their own licences, GPL among them (NOTICE).

@@ -30,6 +30,16 @@ spec:
       # every capability dropped
       automountServiceAccountToken: false
       enableServiceLinks: false
+      {{- with .Values.n3.colocateWith }}
+      # N3 is the node's ipvlan segment: on the UPF's node only
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {{- toYaml .labels | nindent 18 }}
+              namespaces: [{{ .namespace | quote }}]
+              topologyKey: kubernetes.io/hostname
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -53,9 +63,12 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
           resources: {{- toYaml .Values.resources | nindent 12 }}
+          # ready: the CU-UP runs AND N3 reaches the UPF (a broken N3 never reads as healthy; the E1 liveness below
+          # says nothing of the user plane)
           readinessProbe:
-            exec: {command: ["/bin/bash", "-c", "pgrep -x nr-cuup >/dev/null"]}
-            periodSeconds: 10
+            exec: {command: ["/bin/bash", "-c", "pgrep -x nr-cuup >/dev/null && /bin/bash /conf/n3check.sh {{ .Values.n3.upfAddress }}"]}
+            periodSeconds: 15
+            timeoutSeconds: 6
           livenessProbe:
             exec: {command: ["/bin/bash", "/conf/alive.sh", "38462"]}
             initialDelaySeconds: 40

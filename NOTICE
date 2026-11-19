@@ -1,11 +1,20 @@
 fleet-oai-ran
 
 The files cu-cp/chart/conf/gnb.conf, cu-up/chart/conf/gnb.conf, du-rfsim/chart/conf/gnb.conf and
-du-rfsim/chart/conf/nr-ue.conf are derived from OpenAirInterface v3.0.0 (ci-scripts/conf_files/gnb-cucp.sa.f1.conf,
-gnb-cuup.sa.f1.conf, gnb-du.sa.band78.106prb.rfsim.conf, nrue.uicc.conf), Copyright the OpenAirInterface Software
-Alliance and contributors, licensed under the OAI Collaborative Standards Software License v1.0
-(https://openairinterface.org/oai-cssl/; SPDX LicenseRef-CSSL-1.0). Each file names its source and the SHA-256 of the
-original; the changes are listed in its header.
+du-rfsim/chart/conf/nr-ue.conf are MODIFIED copies of OpenAirInterface v3.0.0 files (ci-scripts/conf_files/
+gnb-cucp.sa.f1.conf, gnb-cuup.sa.f1.conf, gnb-du.sa.band78.106prb.rfsim.conf, nrue.uicc.conf), Copyright the
+OpenAirInterface Software Alliance and contributors, licensed under the OAI Collaborative Standards Software License
+v1.0 (SPDX LicenseRef-CSSL-1.0). A copy of that licence is in LICENSES/LicenseRef-CSSL-1.0.txt (the LICENSE file of
+OpenAirInterface v3.0.0, unchanged). Each modified file states that it was changed, what changed, and the SHA-256 of the
+original, in its header (licence section 5, items 1 and 2).
 
-The container images the charts reference (docker.io/oaisoftwarealliance/oai-gnb, oai-nr-cuup, oai-nr-ue) are
-OpenAirInterface's, under the same licence.
+Patents (licence section 3): the patent licence is granted for study, testing and research only (3.1); any other use
+(a commercial or operational deployment, defense included) commits the user to negotiate a licence of the essential
+patents with the contributors or the licensor on fair, reasonable and non-discriminatory (FRAND) terms (3.2).
+
+The container images the charts reference by digest (docker.io/oaisoftwarealliance/oai-gnb, oai-nr-cuup, oai-nr-ue)
+are OpenAirInterface's builds under the same licence; they also contain third-party components under their own licences
+(the Ubuntu base system, and libraries built into OAI), GPL-2.0-or-later and GPL-3.0 among them. This repository does
+not redistribute those images; whoever mirrors or redistributes them takes on those licences' terms.
+
+Everything else in this repository (the charts, the MCP server, the tests and tools): Apache-2.0, see LICENSE.

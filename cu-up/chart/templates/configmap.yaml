@@ -13,6 +13,19 @@ data:
     # F1-C once at start and does not retry: a peer that was not wired yet (a binding still pending answers "refused"),
     # restarted or moved leaves it without the association, and the kubelet restarts it until it reconnects.
     awk -v p="$1" 'NR==1{for(i=1;i<=NF;i++){if($i=="RPORT")r=i;if($i=="ST")s=i};next} r&&s&&$r==p&&$s==3{f=1} END{exit !f}' /proc/net/sctp/assocs
+  n3check.sh: |-
+    #!/bin/bash
+    # Ready while N3 reaches the UPF: a GTP-U Echo Request (TS 29.281: version 1, PT, type 1, sequence 0) to the UPF's
+    # N3 address over the ipvlan, then the neighbour entry must resolve. No capability needed (an unprivileged UDP send);
+    # FAILED or INCOMPLETE = the segment does not reach the UPF (another node, port security, the UPF down).
+    upf="$1"
+    printf '\x32\x01\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00' > "/dev/udp/$upf/2152" 2>/dev/null || exit 1
+    for _ in 1 2 3; do
+      st=$(ip -4 neigh show "$upf" dev n3 2>/dev/null)
+      case "$st" in *REACHABLE*|*STALE*|*DELAY*|*PROBE*|*PERMANENT*) exit 0 ;; esac
+      sleep 1
+    done
+    exit 1
   start.sh: |-
     #!/bin/bash
     # The CU-CP (the `e1` binding), this pod's address (E1, F1-U) and its N3 address, as command-line overrides.

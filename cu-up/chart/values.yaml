@@ -20,6 +20,16 @@ n3:
   master: enp1s0
   address: 10.100.50.235
   prefix: 29
+  # The UPF's N3 address on that segment (fleet-free5gc-upf upf.n3if.ipAddress): the readiness probe checks the segment
+  # reaches it (a GTP-U Echo Request, then the neighbour entry), so a broken N3 never reads as ready.
+  upfAddress: 10.100.50.233
+  # An ipvlan segment is the node's: the CU-UP must run on the UPF's node (another node's VM port drops the traffic).
+  # Required pod affinity to the UPF's pod (fleet-free5gc-upf's labels and namespace); the CU-UP waits Pending until
+  # the UPF runs.
+  colocateWith:
+    namespace: free5gc
+    labels:
+      app.kubernetes.io/name: free5gc-upf
 
 resources:
   requests: {cpu: 250m, memory: 512Mi}

@@ -8,7 +8,7 @@
   "tools": [
     {
       "name": "ran_status",
-      "description": "Health of this OAI gNB CU-CP: whether it reaches the 5G core (N2 to the AMF), how many DUs (F1-C) and CU-UPs (E1) are connected, the DUs and their cells, and how many UEs are attached and how many have a PDU session up (RNTI only; no subscriber identity).",
+      "description": "Health of this OAI gNB CU-CP: whether it reaches the 5G core (N2 to the AMF), how many DUs (F1-C) and CU-UPs (E1) are connected, the DUs and their cells, and how many UEs are attached and how many have a PDU session up (RNTI only; no subscriber identity), with warnings (a radio DU connected while the test SIM may be in the core).",
       "input_schema": {
         "type": "object",
         "properties": {},
