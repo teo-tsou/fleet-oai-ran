@@ -1,0 +1,3 @@
+# The chart's own values (chart/values.yaml) are the release's: the images by digest, the DU's memory, the identity
+# defaults. The radio values come from the deploy (fleet.yaml, the platform's template values).
+{}

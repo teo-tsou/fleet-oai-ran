@@ -1,0 +1,6 @@
+apiVersion: v2
+name: oai-du-fhi72
+description: OpenAirInterface gNB DU on the O-RAN 7.2 fronthaul (xran, DPDK on a ConnectX VF) for a Benetel RAN550 radio unit
+type: application
+version: 0.1.0
+appVersion: v3.0.0

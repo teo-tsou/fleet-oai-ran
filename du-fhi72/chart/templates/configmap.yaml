@@ -1,0 +1,66 @@
+{{- include "du.check" . }}
+{{- $s := .Values.settings }}
+{{- $i := .Values.identity }}
+{{- /* the carrier: resource blocks at 30 kHz and the initial BWP (start 0, all blocks; 38.214 5.1.2.2.2) */ -}}
+{{- $carrier := dict "100" (list "273" "1099") "60" (list "162" "31624") "40" (list "106" "28875") }}
+{{- $c := index $carrier (toString $s.bandwidth) }}
+{{- $n1 := ternary "2" "1" (eq (toString $s.antennas) "4") }}
+{{- $prach := "" }}
+{{- if ne (toString $s.eaxcPrachOffset) "" }}{{ $prach = printf "prach_config = { eAxC_offset = %s; };" (toString $s.eaxcPrachOffset) }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oai-du-conf
+  labels: {app.kubernetes.io/name: oai-du}
+data:
+  # The DU's configuration with the deploy's radio values; the cores and the VF are filled at start (start.sh)
+  gnb.conf: |-
+{{ .Files.Get "conf/gnb.conf" | replace "@MCC@" (toString $s.mcc) | replace "@MNC@" (toString $s.mnc) | replace "@MNC_LENGTH@" (toString (len (toString $s.mnc))) | replace "@TAC@" (toString $s.tac) | replace "@SST@" (toString $i.sst) | replace "@SD@" (toString $i.sd) | replace "@DU_ID@" (toString $s.duId) | replace "@ANTENNAS@" (toString $s.antennas) | replace "@PDSCH_N1@" $n1 | replace "@SSB_ARFCN@" (toString $s.ssbArfcn) | replace "@POINTA_ARFCN@" (toString $s.pointAArfcn) | replace "@BAND@" (toString $s.band) | replace "@PRBS@" (index $c 0) | replace "@BWP_RIV@" (index $c 1) | replace "@CORESET0@" (toString $s.coresetZero) | replace "@RU_MAC@" (toString $s.ruMac) | replace "@MTU@" (toString .Values.platform.mtu) | replace "@PRACH_CONFIG@" $prach | indent 4 }}
+  alive.sh: |-
+    #!/bin/bash
+    # Alive while this pod holds an ESTABLISHED SCTP association (state 3) to remote port $1 (F1-C to the CU-CP). OAI
+    # connects F1-C once at start and does not retry: the kubelet restarts it until it reconnects.
+    awk -v p="$1" 'NR==1{for(i=1;i<=NF;i++){if($i=="RPORT")r=i;if($i=="ST")s=i};next} r&&s&&$r==p&&$s==3{f=1} END{exit !f}' /proc/net/sctp/assocs
+  start.sh: |-
+    #!/bin/bash
+    # The DU's cores (the whole vCPUs the worker's static CPU manager gave this container), its fronthaul VF (the one
+    # the device plugin gave it), the CU-CP (the `f1c` binding) and this pod's address (F1-C, F1-U), then OAI.
+    set -euo pipefail
+    fail() { echo "oai-du-fhi72: $*" >&2; sleep 30; exit 1; }
+    expand() {   # 2-5,8 -> 2 3 4 5 8
+      local out=() part a b
+      IFS=, read -ra parts <<< "$1"
+      for part in "${parts[@]}"; do
+        a=${part%-*}; b=${part#*-}
+        [[ "$a" =~ ^[0-9]+$ && "$b" =~ ^[0-9]+$ ]] || return 1
+        for ((c = a; c <= b; c++)); do out+=("$c"); done
+      done
+      echo "${out[@]}"
+    }
+    read -ra C <<< "$(expand "$(awk '/^Cpus_allowed_list/{print $2}' /proc/self/status)")" || fail "cannot read this container's CPUs"
+    [ "${#C[@]}" -ge 8 ] || fail "needs at least 8 whole vCPUs of its own, has ${#C[@]} (${C[*]}): the worker's static CPU manager gives whole vCPUs only to a pod whose requests equal its limits"
+    [ "${#C[@]}" -le "$DU_CORES" ] || fail "has ${#C[@]} CPUs for ${DU_CORES} asked: the worker shares its cores (no static CPU manager); the DU's real-time threads need cores of their own"
+    POOL=$(IFS=,; echo "${C[*]:6}")
+    VF="${PCIDEVICE_INTEDGE_IO_FRONTHAUL_VF:-}"
+    [[ "$VF" =~ ^0000:[0-9a-f]{2}:[0-1][0-9a-f]\.[0-7]$ ]] || fail "no fronthaul VF from the device plugin ('$VF')"
+    [ -d "/sys/bus/pci/devices/$VF" ] || fail "the VF $VF is not in this worker"
+    ls /dev/infiniband/uverbs* >/dev/null 2>&1 || fail "no RDMA device for the VF: the worker's node image needs mlx5_ib and ib_uverbs"
+    grep -q " /dev/hugepages hugetlbfs " /proc/mounts || fail "no 1 GiB hugepages mounted"
+    sed -e "s/@VF_PCI@/$VF/" -e "s/@SYSTEM_CORE@/${C[0]}/" -e "s/@IO_CORE@/${C[1]}/" -e "s/@WORKER_CORE@/${C[2]}/" \
+        -e "s/@RU_CORE@/${C[3]}/" -e "s/@L1_RX_CORE@/${C[4]}/" -e "s/@L1_TX_CORE@/${C[5]}/" /conf/gnb.conf > /run/oai/gnb.conf
+    ! grep -q "@[A-Z0-9_]*@" /run/oai/gnb.conf || fail "a value is missing in the configuration: $(grep -o "@[A-Z0-9_]*@" /run/oai/gnb.conf | sort -u | tr '\n' ' ')"
+    resolve() {
+      for _ in $(seq 1 90); do
+        ip=$(getent ahostsv4 "$1" | awk 'NR==1{print $1}')
+        if [ -n "$ip" ]; then echo "$ip"; return 0; fi
+        echo "waiting for $1 to resolve" >&2; sleep 2
+      done
+      echo "cannot resolve $1" >&2; return 1
+    }
+    CU_IP=$(resolve "$F1C_HOST")
+    echo "CU-CP $F1C_HOST = $CU_IP, this pod $POD_IP, VF $VF, cores system ${C[0]} io ${C[1]} worker ${C[2]} ru ${C[3]} L1 ${C[4]}/${C[5]} pool $POOL"
+    cd /run/oai
+    exec /opt/oai-gnb/bin/nr-softmodem -O /run/oai/gnb.conf --thread-pool "$POOL" \
+      --MACRLCs.[0].local_n_address "$POD_IP" \
+      --MACRLCs.[0].remote_n_address "$CU_IP" \
+      --log_config.global_log_options level,nocolor,utc_time

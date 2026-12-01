@@ -1,8 +1,9 @@
 fleet-oai-ran
 
-The files cu-cp/chart/conf/gnb.conf, cu-up/chart/conf/gnb.conf, du-rfsim/chart/conf/gnb.conf and
-du-rfsim/chart/conf/nr-ue.conf are MODIFIED copies of OpenAirInterface v3.0.0 files (ci-scripts/conf_files/
-gnb-cucp.sa.f1.conf, gnb-cuup.sa.f1.conf, gnb-du.sa.band78.106prb.rfsim.conf, nrue.uicc.conf), Copyright the
+The files cu-cp/chart/conf/gnb.conf, cu-up/chart/conf/gnb.conf, du-rfsim/chart/conf/gnb.conf,
+du-rfsim/chart/conf/nr-ue.conf and du-fhi72/chart/conf/gnb.conf are MODIFIED copies of OpenAirInterface v3.0.0 files
+(ci-scripts/conf_files/gnb-cucp.sa.f1.conf, gnb-cuup.sa.f1.conf, gnb-du.sa.band78.106prb.rfsim.conf, nrue.uicc.conf,
+gnb-du.sa.band77.273prb.fhi72.4x4-4L-benetel550.conf), Copyright the
 OpenAirInterface Software Alliance and contributors, licensed under the OAI Collaborative Standards Software License
 v1.0 (SPDX LicenseRef-CSSL-1.0). A copy of that licence is in LICENSES/LicenseRef-CSSL-1.0.txt (the LICENSE file of
 OpenAirInterface v3.0.0, unchanged). Each modified file states that it was changed, what changed, and the SHA-256 of the
@@ -18,3 +19,8 @@ are OpenAirInterface's builds under the same licence; they also contain third-pa
 not redistribute those images; whoever mirrors or redistributes them takes on those licences' terms.
 
 Everything else in this repository (the charts, the MCP server, the tests and tools): Apache-2.0, see LICENSE.
+
+The O-RAN 7.2 DU (du-fhi72) also references, by digest, the official OAI image docker.io/oaisoftwarealliance/
+oai-gnb-fhi72:v3.0.0 (the same licence and third-party terms as above; it also holds DPDK, BSD-3-Clause, and O-RAN SC's
+o-du-phy/xran, Apache-2.0) and the SR-IOV network device plugin's release image
+ghcr.io/k8snetworkplumbingwg/sriov-network-device-plugin:v3.11.0 (Apache-2.0). Neither is redistributed here.

@@ -1,0 +1,104 @@
+{{- include "du.check" . }}
+{{- $cores := toString .Values.settings.cores }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oai-du
+  labels: {app.kubernetes.io/name: oai-du}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}      # one VF, one DU: the old pod lets go of it first
+  selector:
+    matchLabels: {app.kubernetes.io/name: oai-du}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: oai-du}
+      annotations:
+        checksum/conf: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        # the fronthaul VF's interface, moved into this pod (templates/fronthaul.yaml)
+        k8s.v1.cni.cncf.io/networks: '[{"name": "oai-du-fronthaul", "interface": "fh0"}]'
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # the radio pool's workers: dedicated cores, 1 GiB pages, the VF, the machine's PTP clock
+      nodeSelector: {intedge.io/pool: {{ .Values.platform.pool | quote }}}
+      tolerations:
+        - {key: intedge.io/radio, operator: Exists, effect: NoSchedule}
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: du
+          image: {{ .Values.image }}
+          command: ["/bin/bash", "/conf/start.sh"]
+          env:
+            - {name: F1C_HOST, value: {{ .Values.f1cHost | quote }}}
+            - {name: DU_CORES, value: {{ $cores | quote }}}
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - {name: OAI_GDBSTACKS, value: "0"}
+          ports:
+            - {name: f1u, containerPort: 2153, protocol: UDP}
+          # OAI's own CI runs this DU with IPC_LOCK and SYS_NICE and every other capability dropped. Here also:
+          # NET_RAW (DPDK's mlx5 driver opens raw packet queues on the VF) and NET_ADMIN (it sets the VF interface's
+          # MTU and filters, in THIS pod's network namespace, which holds only the pod's own interface and the VF);
+          # root inside the container (the capabilities are root's). No privileged mode, no host path, no host network:
+          # the VF and its RDMA device come from the device plugin, the pages from the kubelet.
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["IPC_LOCK", "SYS_NICE", "NET_RAW", "NET_ADMIN"]
+          # Guaranteed (requests = limits, whole CPUs): the worker's static CPU manager gives these vCPUs to this
+          # container alone
+          resources:
+            requests:
+              cpu: {{ $cores | quote }}
+              memory: {{ .Values.memory }}
+              hugepages-1Gi: {{ printf "%dGi" (int .Values.hugepagesGiB) }}
+              {{ .Values.vfResource }}: "1"
+            limits:
+              cpu: {{ $cores | quote }}
+              memory: {{ .Values.memory }}
+              hugepages-1Gi: {{ printf "%dGi" (int .Values.hugepagesGiB) }}
+              {{ .Values.vfResource }}: "1"
+          readinessProbe:
+            exec: {command: ["/bin/bash", "-c", "pgrep -x nr-softmodem >/dev/null"]}
+            periodSeconds: 10
+          livenessProbe:
+            exec: {command: ["/bin/bash", "/conf/alive.sh", "38472"]}
+            initialDelaySeconds: 120          # DPDK's start and the RU's first symbols take longer than the simulator
+            periodSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - {name: conf, mountPath: /conf, readOnly: true}
+            - {name: run, mountPath: /run/oai}
+            - {name: tmp, mountPath: /tmp}
+            - {name: dpdk, mountPath: /var/run/dpdk}
+            - {name: hugepages, mountPath: /dev/hugepages}
+      volumes:
+        - name: conf
+          configMap: {name: oai-du-conf}
+        - name: run
+          emptyDir: {sizeLimit: 256Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+        - name: dpdk
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+        - name: hugepages
+          emptyDir: {medium: HugePages-1Gi}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: oai-du
+  labels: {app.kubernetes.io/name: oai-du}
+spec:
+  # F1-U from the CU-UP over the pod network; the fronthaul rides the VF, outside Kubernetes' network policies
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: oai-du}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {port: 2153, protocol: UDP}

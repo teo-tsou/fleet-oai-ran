@@ -1,0 +1,38 @@
+defaultNamespace: oai-du-fhi72
+
+# Multus: the fronthaul VF reaches the DU pod through a NetworkAttachmentDefinition (host-device), so the platform
+# deploys multus-cni with this app when the cluster lacks it
+dependsOn:
+  - name: multus-cni
+
+# The radio values are the deploy's settings, checked by the IntEdge hub (app_settings) and written on the cluster as
+# Fleet template values ie_set_oai_du_fhi72_<key> before this bundle deploys; vf_vendor, vf_device, mtu and pool are the
+# platform's (the cluster's SR-IOV port, its fronthaul network's MTU, the radio pool). Every value is quoted here and
+# checked again by the chart (templates/_check.tpl) and at start (start.sh).
+helm:
+  chart: chart
+  releaseName: oai-du-fhi72
+  valuesFiles:
+    - values.yaml
+  values:
+    settings:
+      ruMac: ${ .ClusterValues.ie_set_oai_du_fhi72_ru_mac | quote }
+      antennas: ${ .ClusterValues.ie_set_oai_du_fhi72_antennas | quote }
+      bandwidth: ${ .ClusterValues.ie_set_oai_du_fhi72_bandwidth | quote }
+      numerology: ${ .ClusterValues.ie_set_oai_du_fhi72_numerology | quote }
+      band: ${ .ClusterValues.ie_set_oai_du_fhi72_band | quote }
+      ssbArfcn: ${ .ClusterValues.ie_set_oai_du_fhi72_ssb_arfcn | quote }
+      pointAArfcn: ${ .ClusterValues.ie_set_oai_du_fhi72_pointa_arfcn | quote }
+      coresetZero: ${ .ClusterValues.ie_set_oai_du_fhi72_coreset_zero | quote }
+      eaxcPrachOffset: ${ .ClusterValues.ie_set_oai_du_fhi72_eaxc_prach_offset | quote }
+      mcc: ${ .ClusterValues.ie_set_oai_du_fhi72_mcc | quote }
+      mnc: ${ .ClusterValues.ie_set_oai_du_fhi72_mnc | quote }
+      tac: ${ .ClusterValues.ie_set_oai_du_fhi72_tac | quote }
+      duId: ${ .ClusterValues.ie_set_oai_du_fhi72_du_id | quote }
+      cores: ${ .ClusterValues.ie_set_oai_du_fhi72_cores | quote }
+      vfPci: ${ .ClusterValues.ie_set_oai_du_fhi72_vf_pci | quote }
+    platform:
+      vfVendor: ${ .ClusterValues.ie_set_oai_du_fhi72_vf_vendor | quote }
+      vfDevice: ${ .ClusterValues.ie_set_oai_du_fhi72_vf_device | quote }
+      mtu: ${ .ClusterValues.ie_set_oai_du_fhi72_mtu | quote }
+      pool: ${ .ClusterValues.ie_set_oai_du_fhi72_pool | quote }

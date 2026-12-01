@@ -1,0 +1,88 @@
+{{- include "du.check" . }}
+{{- $p := .Values.platform }}
+{{- $sel := dict "vendors" (list (toString $p.vfVendor)) "devices" (list (toString $p.vfDevice)) "drivers" (list "mlx5_core") "isRdma" true }}
+{{- if ne (toString .Values.settings.vfPci) "" }}{{ $_ := set $sel "pciAddresses" (list (toString .Values.settings.vfPci)) }}{{ end }}
+# The fronthaul VF, to exactly the DU pod (2026-12-01, IntEdge docs/ran-timing-du.md section 11):
+#   1. the SR-IOV network device plugin announces each ConnectX VF of the radio workers as ONE unit of
+#      intedge.io/fronthaul_vf (in a VM the VF has no PF: selected by its vendor, device and driver, per the plugin's
+#      "virtual deployments"), with its RDMA device (isRdma: the /dev/infiniband files DPDK's mlx5 driver needs);
+#   2. the DU asks for one unit: the kubelet gives it to one pod only, with those device files and nothing else;
+#   3. Multus attaches the NetworkAttachmentDefinition below, whose resourceName is that resource: Multus passes the
+#      unit's PCI address to the host-device CNI, which MOVES the VF's interface into the DU pod's network namespace
+#      (no other pod can see it), and tuning sets its MTU (the fronthaul network's).
+# The NIC under the VM enforces the VF's MAC, its VLAN (the fronthaul network's: it tags every frame) and anti-spoofing;
+# nothing here can change them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oai-du-fronthaul-plugin
+  labels: {app.kubernetes.io/name: oai-du-fronthaul-plugin}
+data:
+  config.json: {{ dict "resourceList" (list (dict "resourcePrefix" "intedge.io" "resourceName" "fronthaul_vf" "selectors" (list $sel))) | toJson | quote }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: oai-du-fronthaul-plugin
+  labels: {app.kubernetes.io/name: oai-du-fronthaul-plugin}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: oai-du-fronthaul-plugin}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: oai-du-fronthaul-plugin}
+      annotations:
+        checksum/config: {{ dict "resourceList" (list (dict "resourcePrefix" "intedge.io" "resourceName" "fronthaul_vf" "selectors" (list $sel))) | toJson | sha256sum }}
+    spec:
+      # only the radio pool's workers (their node label from the platform's registration)
+      nodeSelector: {intedge.io/pool: {{ $p.pool | quote }}}
+      tolerations:
+        - {key: intedge.io/radio, operator: Exists, effect: NoSchedule}
+      # the upstream DaemonSet's least-privilege shape (k8snetworkplumbingwg master, 2026-10-14, manifest only): no
+      # privileged mode, NET_ADMIN to read the links, the host's /sys read-only, no Kubernetes API token (it talks only
+      # to the kubelet's device-plugin socket)
+      hostNetwork: true
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: plugin
+          image: {{ .Values.devicePluginImage }}
+          args: ["--config-file=/etc/pcidp/config.json", "--log-level=10"]
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"], add: ["NET_ADMIN"]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 50m, memory: 40Mi}
+            limits: {cpu: 250m, memory: 200Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: devicesock, mountPath: /var/lib/kubelet/device-plugins}
+            - {name: plugins-registry, mountPath: /var/lib/kubelet/plugins_registry}
+            - {name: config, mountPath: /etc/pcidp, readOnly: true}
+            - {name: device-info, mountPath: /var/run/k8s.cni.cncf.io/devinfo/dp}
+            - {name: sys, mountPath: /sys, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 32Mi}
+        - name: devicesock
+          hostPath: {path: /var/lib/kubelet/device-plugins}
+        - name: plugins-registry
+          hostPath: {path: /var/lib/kubelet/plugins_registry}
+        - name: device-info
+          hostPath: {path: /var/run/k8s.cni.cncf.io/devinfo/dp, type: DirectoryOrCreate}
+        - name: sys
+          hostPath: {path: /sys}
+        - name: config
+          configMap: {name: oai-du-fronthaul-plugin}
+---
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: oai-du-fronthaul
+  annotations:
+    k8s.v1.cni.cncf.io/resourceName: {{ .Values.vfResource }}
+spec:
+  config: {{ dict "cniVersion" "0.4.0" "name" "oai-du-fronthaul" "plugins" (list (dict "type" "host-device") (dict "type" "tuning" "mtu" (int $p.mtu))) | toJson | quote }}

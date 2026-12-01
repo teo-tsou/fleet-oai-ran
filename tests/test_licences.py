@@ -18,7 +18,7 @@ text = open(lic).read() if os.path.exists(lic) else ""
 check("the licence text ships with the repository (5.1)", "Collaborative Standards Software License v1.0" in text
       and "5. Redistribution" in text)
 confs = sorted(glob.glob(os.path.join(ROOT, "*", "chart", "conf", "*.conf")))
-check("four modified OAI configurations", len(confs) == 4, confs)
+check("five modified OAI configurations (du-fhi72 since 2026-12-01)", len(confs) == 5, confs)
 for c in confs:
     head = open(c).read(1200)
     rel = os.path.relpath(c, ROOT)

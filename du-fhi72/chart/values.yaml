@@ -1,0 +1,47 @@
+# OAI gNB DU on the O-RAN 7.2 fronthaul for a Benetel RAN550 (4x4, or 2x2), from OAI v3.0.0's Benetel 550 DU
+# configuration. Images by digest: the official OAI v3.0.0 FHI 7.2 image (DPDK 22.11.11, xran 11.1.8), and the SR-IOV
+# network device plugin's release v3.11.0 (k8snetworkplumbingwg, Apache-2.0).
+image: docker.io/oaisoftwarealliance/oai-gnb-fhi72:v3.0.0@sha256:079ed2c597a462082e11b8c89b7e3d84cb2233313bf0ffd985531530642687a1
+devicePluginImage: ghcr.io/k8snetworkplumbingwg/sriov-network-device-plugin:v3.11.0@sha256:7c5901727d4500f103f038c178b41dc6450afa6f324306c1973495c9a7c4f5a5
+
+identity:            # the slice of the 5G core (the PLMN and the tracking area are deploy settings)
+  sst: 1
+  sd: "0x010203"
+
+# The CU-CP, through the platform's `f1c` binding. Resolved to an address at start.
+f1cHost: f1c.upstream.svc.cluster.local
+
+# The deploy's settings (IntEdge app_settings; fleet.yaml fills them from the cluster's template values). The defaults
+# here only make `helm lint` and `helm template` render; a real deploy always sets ruMac and the frequencies.
+settings:
+  ruMac: "8c:1f:64:d1:11:c0"
+  antennas: "4"
+  bandwidth: "100"
+  numerology: "1"
+  band: "78"
+  ssbArfcn: "641280"
+  pointAArfcn: "638004"
+  coresetZero: "10"
+  eaxcPrachOffset: ""
+  mcc: "208"
+  mnc: "93"
+  tac: "1"
+  duId: "3585"
+  cores: "12"
+  vfPci: ""
+
+# The platform's (from the cluster): the VF model of the radio pool's SR-IOV port, the fronthaul network's MTU, the
+# radio pool (its node label intedge.io/pool)
+platform:
+  vfVendor: "15b3"
+  vfDevice: "101e"
+  mtu: "9216"
+  pool: "radio"
+
+# The DU's memory: ordinary memory for OAI, and 1 GiB pages for DPDK (dpdk_mem_size 8192 and xran's pools). The radio
+# pool's workers must set aside at least hugepagesGiB of 1 GiB pages for pods (the hub checks it at deploy).
+memory: 8Gi
+hugepagesGiB: 10
+
+# The resource the device plugin announces for the VF (one per worker of the radio pool)
+vfResource: intedge.io/fronthaul_vf
